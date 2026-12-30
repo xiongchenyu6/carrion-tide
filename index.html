@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a0205">
+<meta name="description" content="Lead a living tide down the arteries of a dying titan. Its blood still fights.">
+<title>Carrion Tide</title>
+<!-- What a chat shows for the address. -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="Carrion Tide">
+<meta property="og:description" content="Lead a living tide down the arteries of a dying titan. Its blood still fights.">
+<meta property="og:url" content="https://xiongchenyu6.github.io/carrion-tide/">
+<meta property="og:image" content="https://xiongchenyu6.github.io/carrion-tide/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%230a0205'/%3E%3Cg stroke='%23ff6a3c' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M16 4v5M16 23v5M4 16h5M23 16h5M7.500 7.500l3.500 3.500M21 21l3.500 3.500M7.500 24.500l3.500-3.500M21 11l3.500-3.500'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='4.500' fill='%23ff6a3c'/%3E%3C/svg%3E">
+<style>
+  @font-face { font-family: Names; src: url(assets/fonts/names.ttf); }
+  @font-face { font-family: Text; src: url(assets/fonts/text.ttf); }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0205; overscroll-behavior: none; }
+  /* The game keeps clear of notches and rounded corners. */
+  #frame {
+    position: fixed; overflow: hidden;
+    inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  #stage { transform-origin: 0 0; }
+  #game { display: block; width: 100%; height: 100%; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #boot {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 42%, #3a0d14 0, #17050a 38%, #0a0205 72%);
+    color: #f5e9dc; font: 17px/1.3 Text, system-ui, sans-serif; transition: opacity .7s; pointer-events: none;
+  }
+  .ready #boot { opacity: 0; }
+  #boot h1 { margin: 0 0 7vh; font: 560 clamp(46px, 12vw, 108px)/1 Names, serif; }
+  #loads { width: min(420px, 78vw); display: grid; grid-template-columns: auto 1fr auto; gap: 14px 16px; align-items: center; font-variant-numeric: tabular-nums; }
+  #loads i { height: 2px; background: #f5e9dc33; }
+  #loads b { display: block; height: 100%; width: 0; background: #ff6a3c; }
+  #loads span:nth-of-type(even) { text-align: right; min-width: 6.5em; }
+  #lost { max-width: min(420px, 78vw); padding: 26px; border: 1px solid #ff6a3c66; border-radius: 6px; background: #17050a; color: #f5e9dc; font: 17px/1.45 Text, system-ui, sans-serif; text-align: center; }
+  #lost::backdrop { background: #0a0205cc; }
+  #lost h2 { margin: 0 0 12px; font: 560 30px/1.1 Names, serif; }
+  #lost button { display: block; min-height: 48px; margin: 22px auto 0; padding: 6px 28px; border: 1px solid #ff6a3c; border-radius: 4px; background: #3a0d14; color: inherit; font: inherit; cursor: pointer; }
+  #word { margin-top: 5vh; min-height: 1.4em; color: #f5e9dcaa; text-align: center; max-width: min(560px, 80vw); }
+</style>
+</head>
+<body>
+<div id="frame"><div id="stage"><canvas id="game"></canvas></div></div>
+<div id="boot" role="status">
+  <h1>Carrion Tide</h1>
+  <div id="loads">
+    <span>Engine</span><i><b id="engine"></b></i><span id="engine-mb"></span>
+    <span>World</span><i><b id="world"></b></i><span id="world-mb"></span>
+  </div>
+  <div id="word"></div>
+</div>
+<dialog id="lost" aria-labelledby="lost-title">
+  <h2 id="lost-title"></h2>
+  <span id="lost-why"></span>
+  <button id="lost-again" type="button">Wake it again</button>
+</dialog>
+<script type="module">
+  const get = (id) => document.getElementById(id);
+
+  // Asked before anything is fetched: without it there will never be a picture.
+  const able = document.createElement("canvas").getContext("webgl2");
+  if (!able) {
+    get("loads").remove();
+    get("word").textContent = "The titan is drawn with WebGL 2, which this browser does not offer: switch on hardware acceleration in its settings, or open the page in another browser.";
+    throw new Error("WebGL 2 is missing");
+  }
+  able.getExtension("WEBGL_lose_context")?.loseContext();
+
+  // More pixels than this the page enlarges. How many of them the titan gets, the engine decides.
+  const MOST = 4e6;
+  function fit() {
+    const { clientWidth: w, clientHeight: h } = get("frame");
+    const k = Math.min(1, Math.sqrt(MOST / (w * h)) / devicePixelRatio);
+    Object.assign(get("stage").style, { width: `${w * k}px`, height: `${h * k}px`, transform: `scale(${1 / k})` });
+  }
+  addEventListener("resize", fit);
+  fit();
+
+  // Bytes of every file, written down by scripts/build-web.sh: a server that packs files does not tell.
+  const sizes = await (await fetch("sizes.json")).json();
+
+  // Follows the downloads of one part of the game on its line.
+  function meter(part) {
+    const total = Object.values(sizes[part]).reduce((a, b) => a + b, 0);
+    const mb = (bytes) => (bytes / 1048576).toFixed(1);
+    let got = 0;
+    const show = (more) => {
+      got += more;
+      get(part).style.width = `${Math.min(100, (got / total) * 100)}%`;
+      get(`${part}-mb`).textContent = `${mb(got)} / ${mb(total)} MB`;
+    };
+    show(0);
+    return async (url, type) => {
+      const answer = await load(url);
+      if (!answer.ok) throw new Error(`${url}: ${answer.status}`);
+      const counted = answer.body.pipeThrough(new TransformStream({ transform: (chunk, out) => (show(chunk.length), out.enqueue(chunk)) }));
+      return new Response(counted, { headers: { "Content-Type": type } });
+    };
+  }
+
+  // A page in the background may be closed without a further word: the game writes its run down (src/save.rs).
+  const leave = () => dispatchEvent(new Event("carrion-leave"));
+  document.addEventListener("visibilitychange", leave);
+  addEventListener("pagehide", leave);
+
+  // The game cannot go on, but its run can, once the page has been loaded again.
+  function lose(title, why) {
+    if (get("lost").open) return;
+    leave();
+    // Nobody plays on in the dark: without the focus it pauses.
+    get("game").dispatchEvent(new FocusEvent("blur"));
+    get("stage").style.visibility = "hidden";
+    get("lost-title").textContent = title;
+    const waits = localStorage.getItem("carrion_tide_run") !== null;
+    get("lost-why").textContent = `${why} ${waits ? "Your run waits where you left it." : "What you have earned is kept."}`;
+    get("lost").showModal();
+  }
+  get("game").addEventListener("webglcontextlost", () => {
+    lose("The light went out", "The browser has taken the picture away, as it does with pages that wait in the background.");
+  });
+  get("lost").addEventListener("cancel", (event) => event.preventDefault());
+  get("lost-again").addEventListener("click", () => location.reload());
+
+  // The engine leaves `init` by throwing this once its own loop runs.
+  const leaves = (error) => String(error).includes("Using exceptions for control flow");
+  addEventListener("error", ({ error }) => {
+    if (!(error instanceof WebAssembly.RuntimeError)) return;
+    if (document.body.classList.contains("ready")) lose("Something tore", "The game has broken down, through no fault of yours.");
+    else get("word").textContent = `It does not wake: ${error.message}`;
+  });
+
+  const load = window.fetch.bind(window);
+  try {
+    const glue = import("./carrion_tide.js");
+    const engine = meter("engine")(Object.keys(sizes.engine)[0], "application/wasm");
+    const open = meter("world");
+    const held = new Map(Object.keys(sizes.world).map((url) => [new URL(url, location).href, open(url, "application/octet-stream").then((r) => r.blob())]));
+    // The engine asks for these again when it starts; it is given what is already here.
+    window.fetch = (target, options) => {
+      const url = new URL(target.url ?? target, location).href;
+      const blob = held.get(url);
+      if (!blob) return load(target, options);
+      held.delete(url);
+      return blob.then((data) => new Response(data));
+    };
+    await Promise.all(held.values());
+    get("word").textContent = "Waking the brood";
+    const lift = () => {
+      document.body.classList.add("ready");
+      setTimeout(() => get("boot").remove(), 1000);
+    };
+    addEventListener("carrion-ready", lift, { once: true });
+    const { default: init } = await glue;
+    await init({ module_or_path: engine });
+  } catch (error) {
+    if (!leaves(error)) {
+      get("word").textContent = `It does not wake: ${error.message ?? error}`;
+      throw error;
+    }
+  }
+</script>
+</body>
+</html>
